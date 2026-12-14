@@ -6,10 +6,10 @@ import { useState } from "react";
 import useSWR from "swr";
 import { ChipGroup } from "@/components/segmented";
 import { CompareControl, RankingTable, useRanking } from "@/components/ranking";
-import { BrandName, btnPrimary, btnQuiet, Delta, KpiBand, Notice, PageHeader, Panel, SentimentChip, Skeleton } from "@/components/ui";
+import { BrandName, btnPrimary, btnQuiet, Delta, Notice, PageHeader, Panel, SentimentChip, Skeleton } from "@/components/ui";
 import { apiSend, fetcher } from "@/lib/api";
 import { filterBody, filterQuery, useFilters } from "@/lib/filters";
-import { channelKeyLabel, fmt, fmtDateTime, fmtDay, fmtPct, fmtPeriod, fmtSigned, webUrl } from "@/lib/format";
+import { channelKeyLabel, fmt, fmtDateTime, fmtDay, fmtPct, fmtPeriod, fmtSigned, titleCase, webUrl } from "@/lib/format";
 import { useAccess } from "@/lib/permissions";
 import { useProjectId } from "@/lib/project";
 import type { BigMoments, Executive, ExecutiveBrief, MomentResult, Position, Prices, Priority, RankCompare, ThreadType } from "@/lib/types";
@@ -53,8 +53,17 @@ function usePageHref(projectId: number) {
   return (slug: string) => `/projects/${projectId}/${slug === "overview" ? "overview" : slug}${params.toString() ? `?${params}` : ""}`;
 }
 
+const REMARK = {
+  leading: { label: "Leading", cls: "bg-pos/12 text-pos" },
+  top: { label: "Other top tier", cls: "bg-[#ca8a04]/12 text-[#a16207] dark:text-[#facc15]" },
+  behind: { label: "Behind", cls: "bg-neg/10 text-neg" },
+} as const;
+
 function PositionMatrix({ data }: { data: Executive["matrix"] }) {
   if (!data.brands.length) return <p className="text-sm text-muted">No brand is named in this period.</p>;
+  // Overall remark: the most-mentioned brand leads, the next one is the other top tier, the rest trail.
+  const order = [...data.brands].sort((a, b) => b.total - a.total).map((b) => b.brandId);
+  const remarkOf = (id: number): keyof typeof REMARK => (order[0] === id ? "leading" : order[1] === id ? "top" : "behind");
   return (
     <div className="-mx-4 overflow-x-auto px-4 md:-mx-5 md:px-5">
       <table className="w-full min-w-[36rem] text-sm">
@@ -67,7 +76,8 @@ function PositionMatrix({ data }: { data: Executive["matrix"] }) {
                 {!c.measured && <span className="block font-normal">under {data.minChannelMentions} mentions</span>}
               </th>
             ))}
-            <th className="py-2 pl-3 font-semibold">Overall</th>
+            <th className="px-2 py-2 text-right font-semibold">Group threads</th>
+            <th className="py-2 pl-3 font-semibold">Remarks</th>
           </tr>
         </thead>
         <tbody>
@@ -88,9 +98,12 @@ function PositionMatrix({ data }: { data: Executive["matrix"] }) {
                   )}
                 </td>
               ))}
-              <td className="py-2.5 pl-3 text-xs text-muted">
-                <span className="font-semibold text-ink">{b.leading}</span> leading · <span className="font-semibold text-ink">{b.behind}</span> behind ·{" "}
-                {b.measured} measured
+              <td className="num px-2 py-2.5 text-right">{b.groupThreads ? fmt(b.groupThreads) : "–"}</td>
+              <td className="py-2.5 pl-3">
+                <Pill className={REMARK[remarkOf(b.brandId)].cls}>{REMARK[remarkOf(b.brandId)].label}</Pill>
+                <span className="t-caption block text-muted">
+                  {b.leading} leading · {b.behind} behind · {b.measured} measured
+                </span>
               </td>
             </tr>
           ))}
@@ -329,6 +342,120 @@ function Moments({ projectId }: { projectId: number }) {
   );
 }
 
+/** Engagement index pill: green = the topic engages better than the brand's usual, red = worse. */
+function IndexPill({ v }: { v: number | null }) {
+  if (v === null) return null;
+  const cls = v >= 1.3 ? "bg-pos/12 text-pos" : v < 0.9 ? "bg-neg/10 text-neg" : "bg-[#ca8a04]/12 text-[#a16207] dark:text-[#facc15]";
+  return <Pill className={`num mt-1 ${cls}`}>{v.toFixed(1)}×</Pill>;
+}
+
+function TopicByBrand({ data }: { data: Executive["topicByBrand"] }) {
+  if (!data.topics.length || !data.brands.length)
+    return <p className="text-sm text-muted">No topic categories with brand mentions in this period.</p>;
+  return (
+    <div className="-mx-4 overflow-x-auto px-4 md:-mx-5 md:px-5">
+      <table className="w-full min-w-[40rem] text-sm">
+        <thead>
+          <tr className="border-b border-line text-left text-xs text-muted">
+            <th className="py-2 pr-3 font-semibold">Topic</th>
+            {data.brands.map((b) => (
+              <th key={b.brandId} className={`px-2 py-2 text-right font-semibold ${b.isOwn ? "text-neg" : ""}`}>
+                {b.name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.topics.map((t) => (
+            <tr key={t.categoryId} className="border-b border-line last:border-0 align-top">
+              <td className="py-2.5 pr-3 font-semibold">{t.name}</td>
+              {data.brands.map((b) => {
+                const c = t.cells[b.brandId];
+                return (
+                  <td key={b.brandId} className="px-2 py-2.5 text-right">
+                    <span className="num block font-semibold">{c ? `${Math.round(c.share)}%` : "0%"}</span>
+                    {c && <IndexPill v={c.index} />}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="t-caption mt-2 text-muted">
+        % = share of the brand&apos;s mentions about the topic (a mention can be in more than one topic). × = engagement per mention on the topic
+        against the brand&apos;s own average: above 1.0× the topic engages better than usual. Shown from 3 mentions.
+      </p>
+    </div>
+  );
+}
+
+type Tone = "good" | "warn" | "bad" | "info";
+const TONE: Record<Tone, string> = {
+  good: "bg-pos",
+  warn: "bg-[#ca8a04]",
+  bad: "bg-neg",
+  info: "bg-muted/50",
+};
+
+/** Four plain-language verdicts for management: where we stand at a glance. */
+function Scorecard({ data }: { data: Executive }) {
+  const h = data.headline;
+  const ranked = [...data.matrix.brands].sort((a, b) => b.total - a.total);
+  const all = ranked.reduce((s, b) => s + b.total, 0) || 1;
+  const leader = ranked[0];
+  const topRival = ranked.find((b) => !b.isOwn);
+  const ownLeads = !!leader?.isOwn;
+  const rivalShare = topRival ? (topRival.total / all) * 100 : 0;
+  const complaints = data.threadTypes.types.find((t) => t.type === "complaint");
+  const ownComplaint = complaints?.ownShare ?? 0;
+  const cards: { label: string; value: string; tone: Tone; verdict: string; detail: React.ReactNode }[] = [
+    {
+      label: "Share of voice",
+      value: fmtPct(h.ownSov),
+      tone: ownLeads ? "good" : h.ownSov >= rivalShare * 0.8 ? "warn" : "bad",
+      verdict: ownLeads ? "Own brands lead the conversation" : topRival ? `Behind ${topRival.name}` : "No competitor named",
+      detail: topRival && !ownLeads ? `${topRival.name} holds ${fmtPct(rivalShare)} of brand mentions` : `${fmt(h.ownMentions)} mentions of own brands`,
+    },
+    {
+      label: "Net sentiment",
+      value: fmtSigned(h.netSentiment),
+      tone: h.netSentiment >= 10 ? "good" : h.netSentiment <= -10 ? "bad" : "warn",
+      verdict: h.netSentiment >= 10 ? "Mostly positive" : h.netSentiment <= -10 ? "Mostly negative" : "Mixed, mostly neutral",
+      detail: <Delta value={h.netSentimentChange} unit="pts" />,
+    },
+    {
+      label: "Complaints about own brands",
+      value: fmtPct(ownComplaint),
+      tone: ownComplaint < 10 ? "good" : ownComplaint < 20 ? "warn" : "bad",
+      verdict: ownComplaint < 10 ? "Under control" : ownComplaint < 20 ? "Watch" : "Needs action",
+      detail: `${fmtPct(h.negativeShare)} of all mentions are negative`,
+    },
+    {
+      label: "Conversation volume",
+      value: fmt(h.mentions),
+      tone: "info",
+      verdict: h.mentionsChange === null ? "First period with data" : h.mentionsChange > 0 ? "Growing" : "Shrinking",
+      detail: <Delta value={h.mentionsChange} />,
+    },
+  ];
+  return (
+    <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {cards.map((c) => (
+        <div key={c.label} className="glass rounded-[18px] p-4 md:p-5">
+          <dt className="t-label flex items-center gap-2 text-muted">
+            <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${TONE[c.tone]}`} />
+            {c.label}
+          </dt>
+          <dd className="t-figure num mt-2">{c.value}</dd>
+          <dd className="mt-1 font-semibold leading-snug">{c.verdict}</dd>
+          <dd className="t-caption mt-1 text-muted">{c.detail}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function ActionPlan({ brief }: { brief: ExecutiveBrief }) {
   const [show, setShow] = useState<"top" | "high" | "all">("top");
   const [owner, setOwner] = useState<string | null>(null);
@@ -448,7 +575,6 @@ export default function ExecutivePage() {
     }
   }
 
-  const h = data?.headline;
   return (
     <div className="space-y-5">
       <PageHeader
@@ -465,18 +591,17 @@ export default function ExecutivePage() {
 
       {error ? (
         <Notice tone="error">Couldn&apos;t load the executive summary: {error.message}</Notice>
-      ) : !data || !h ? (
+      ) : !data ? (
         <Skeleton className="h-96" />
       ) : (
         <>
-          <KpiBand
-            items={[
-              { label: "Mentions", value: fmt(h.mentions), delta: <Delta value={h.mentionsChange} /> },
-              { label: "Net sentiment", value: fmtSigned(h.netSentiment), delta: <Delta value={h.netSentimentChange} unit="pts" /> },
-              { label: "Own brands' share of voice", value: fmtPct(h.ownSov), hint: `${fmt(h.ownMentions)} mentions, net ${fmtSigned(h.ownNetSentiment)}` },
-              { label: "Negative", value: fmtPct(h.negativeShare), hint: "of all mentions" },
-            ]}
-          />
+          {b && (
+            <div className="glass rounded-[18px] p-5 md:p-6">
+              <p className="t-label text-muted">In one sentence</p>
+              <p className="mt-2 max-w-[60ch] text-[1.375rem] font-bold leading-[1.3] tracking-[-0.02em]">{b.keyMessages[0]?.title}</p>
+            </div>
+          )}
+          <Scorecard data={data} />
 
           <div className="grid gap-5 xl:grid-cols-[2fr_3fr]">
             <Panel title="Key messages">
@@ -560,21 +685,25 @@ export default function ExecutivePage() {
             </Panel>
           </div>
 
+          <Panel title="Topics by brand" aside="What each brand is talked about, and what engages">
+            <TopicByBrand data={data.topicByBrand} />
+          </Panel>
+
           <div className="grid gap-5 xl:grid-cols-2">
-            <Panel title="Topic ranking" aside={<CompareControl value={compare} onChange={setCompare} />}>
+            <Panel title="Delta ranking of topics" aside={<CompareControl value={compare} onChange={setCompare} />}>
               <RankingTable data={topicRank.data} error={topicRank.error} limit={8} />
               <Link href={href("rankings")} className="mt-3 inline-block text-xs font-semibold text-ink underline">
                 All rankings
               </Link>
             </Panel>
-            <Panel title="Areas" aside={`${fmtPct(data.areas.locatedShare)} of mentions have a location`}>
+            <Panel title="By region" aside={`${fmtPct(data.areas.locatedShare)} of mentions have a location`}>
               {data.areas.top.length === 0 ? (
                 <p className="text-sm text-muted">No mentions with a location in this period.</p>
               ) : (
                 <ul className="divide-y divide-line">
                   {data.areas.top.map((a) => (
                     <li key={a.name} className="flex items-baseline justify-between gap-3 py-2 text-sm">
-                      <span className="font-medium">{a.name}</span>
+                      <span className="font-medium">{titleCase(a.name)}</span>
                       <span className="flex gap-4">
                         <span className="num font-semibold">{fmt(a.total)}</span>
                         <span className={`num ${a.netSentiment < 0 ? "text-neg" : a.netSentiment > 0 ? "text-pos" : "text-muted"}`}>

@@ -7,6 +7,8 @@ import { Notice, Panel, Skeleton } from "@/components/ui";
 import { fetcher } from "@/lib/api";
 import { fmtPct } from "@/lib/format";
 import { type GeoGroup, type GeoOverview, groupLabel } from "@/lib/geo-types";
+import { RankMove } from "@/components/ranking";
+import type { GeoRanking } from "@/lib/types";
 
 const pct = (v: number | null) => (v === null ? "–" : fmtPct(v));
 
@@ -57,6 +59,79 @@ function GroupCard({ g, prev }: { g: GeoGroup; prev?: { mentionRate: number | nu
   );
 }
 
+/** Brand rank in AI answers against 1 or 3 months earlier, per model and mode. */
+function GeoRankingPanel({ projectId }: { projectId: number }) {
+  const [months, setMonths] = useState<"1" | "3">("1");
+  const { data } = useSWR<GeoRanking>(`/api/projects/${projectId}/geo/ranking?months=${months}`, fetcher, { keepPreviousData: true });
+  if (!data?.current) return null;
+  const move = (d: number | null, prev: number | null) =>
+    prev === null ? null : { status: d === 0 ? ("same" as const) : d! > 0 ? ("up" as const) : ("down" as const), deltaRank: d };
+  return (
+    <Panel
+      title="Brand ranking in AI answers"
+      aside={
+        <Segmented
+          label="Compare with"
+          size="sm"
+          value={months}
+          onChange={setMonths}
+          options={[
+            { value: "1", label: "1 month" },
+            { value: "3", label: "3 months" },
+          ]}
+        />
+      }
+    >
+      <p className="-mt-2 mb-3 text-xs text-muted">
+        {data.previous
+          ? `Run of ${data.current} against ${data.previous}. Ranked by recommendation rate, then mention rate.`
+          : `Run of ${data.current}. No earlier monthly run to compare with yet.`}
+        {data.previous && !data.comparable && " The prompt set changed between the two runs, so read the moves with care."}
+      </p>
+      <div className="grid gap-5 lg:grid-cols-2">
+        {data.groups.map((g) => (
+          <div key={`${g.model}|${g.mode}`}>
+            <p className="mb-2 text-sm font-semibold">
+              {groupLabel(g.model, g.mode)} <span className="font-normal text-muted">· {g.responses} answers</span>
+            </p>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-line text-left text-xs text-muted">
+                  <th className="w-10 py-1.5 font-semibold">Rank</th>
+                  <th className="w-14 py-1.5 font-semibold">Move</th>
+                  <th className="py-1.5 font-semibold">Brand</th>
+                  <th className="py-1.5 text-right font-semibold">Recommended</th>
+                  <th className="py-1.5 text-right font-semibold">Mentioned</th>
+                </tr>
+              </thead>
+              <tbody>
+                {g.brands.map((b) => {
+                  const mv = move(b.deltaRank, b.rankPrev);
+                  return (
+                    <tr key={b.name} className="border-b border-line last:border-0">
+                      <td className="num py-2 font-semibold">{b.rank}</td>
+                      <td className="py-2">{mv ? <RankMove item={mv} /> : <span className="text-xs text-muted">–</span>}</td>
+                      <td className={`py-2 ${b.isTarget ? "mark font-semibold" : ""}`}>{b.name}</td>
+                      <td className="num py-2 text-right">
+                        {pct(b.recommendationRate)}
+                        {b.recommendationRatePrev !== null && <span className="t-caption block text-muted">was {pct(b.recommendationRatePrev)}</span>}
+                      </td>
+                      <td className="num py-2 text-right">
+                        {pct(b.mentionRate)}
+                        {b.mentionRatePrev !== null && <span className="t-caption block text-muted">was {pct(b.mentionRatePrev)}</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
 export function GeoOverviewTab({ projectId, batchId }: { projectId: number; batchId: number | null }) {
   const { data, error } = useSWR<GeoOverview>(
     `/api/projects/${projectId}/geo/overview${batchId ? `?batchId=${batchId}` : ""}`,
@@ -97,6 +172,8 @@ export function GeoOverviewTab({ projectId, batchId }: { projectId: number; batc
       {data.groups.map((g) => (
         <GroupCard key={key(g)} g={g} prev={prevOf(g)} />
       ))}
+
+      <GeoRankingPanel projectId={projectId} />
 
       {selected && (
         <Panel

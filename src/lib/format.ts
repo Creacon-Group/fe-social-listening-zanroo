@@ -64,3 +64,7 @@ export const TYPE_LABEL: Record<AccountType, string> = {
   OFFICIAL: "Official",
   OTHER: "Public",
 };
+
+/** "INNER JAKARTA" -> "Inner Jakarta" (the client's area master is upper case). */
+export const titleCase = (s: string) =>
+  s.toLowerCase().replace(/(^|[\s(/-])(\p{L})/gu, (_: string, a: string, b: string) => a + b.toUpperCase());

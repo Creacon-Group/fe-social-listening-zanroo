@@ -202,6 +202,8 @@ export type LocationSource = "hasc" | "text" | "manual";
 export interface MentionLocation {
   province: string | null;
   city: string | null;
+  region?: string | null;
+  area?: string | null;
   source: LocationSource | null;
 }
 
@@ -465,7 +467,7 @@ export interface KeywordSuggestions {
 }
 
 // ───────── Delta ranking ─────────
-export type RankDimension = "topic" | "brand" | "province" | "area" | "channel" | "keyword" | "group";
+export type RankDimension = "topic" | "brand" | "circle" | "region" | "area" | "city" | "province" | "channel" | "keyword" | "group";
 export type RankCompare = "wow" | "mom" | "yoy";
 export type RankStatus = "up" | "down" | "same" | "new" | "out";
 
@@ -493,34 +495,18 @@ export interface Ranking {
 }
 
 // ───────── Areas ─────────
-export interface AreaBrand extends Counts {
-  brandId: number;
+/** One circle, region, area or city of the client's area master. */
+export interface AreaNode extends Counts {
   name: string;
-  isOwn: boolean;
-  sov: number;
-}
-
-export interface ProvinceStat extends Counts {
-  name: string;
-  code: string | null;
-  area: string;
+  parent: string | null;
   engagements: number;
   share: number;
   previousTotal: number;
   change: number | null;
-  cities: { city: string; total: number }[];
+  brandMentions: number;
+  /** brandId -> share of brand mentions (%) */
+  sov: Record<string, number>;
   topics: { name: string; total: number }[];
-  brands: AreaBrand[];
-}
-
-export interface AreaStat extends Counts {
-  name: string;
-  provinces: number;
-  engagements: number;
-  share: number;
-  previousTotal: number;
-  change: number | null;
-  topProvinces: { name: string; total: number }[];
 }
 
 export interface Areas {
@@ -531,16 +517,50 @@ export interface Areas {
   locatedShare: number;
   previousTotal: number;
   sources: { hasc: number; text: number; manual: number; unknown: number };
-  areas: AreaStat[];
-  provinces: ProvinceStat[];
+  brands: { brandId: number; name: string; isOwn: boolean; color: string | null }[];
+  circles: AreaNode[];
+  regions: AreaNode[];
+  areas: AreaNode[];
+  cities: AreaNode[];
 }
 
 export interface LocationOptions {
   provinces: string[];
   cities: Record<string, string[]>;
-  areaGroups: Record<string, string[]>;
-  isDefault: boolean;
-  defaultAreaGroups: Record<string, string[]>;
+  circles: string[];
+  regions: { name: string; circle: string }[];
+  areas: { name: string; region: string; circle: string; province: string | null; mcs: number }[];
+}
+
+export interface GroupInfo {
+  name: string;
+  total: number;
+  lastPost: string;
+}
+
+export interface GeoRanking {
+  months: number;
+  current: string | null;
+  previous: string | null;
+  comparable: boolean;
+  groups: {
+    model: string;
+    mode: "KNOWLEDGE" | "SEARCH";
+    responses: number;
+    previousResponses: number;
+    brands: {
+      name: string;
+      isTarget: boolean;
+      rank: number;
+      rankPrev: number | null;
+      deltaRank: number | null;
+      recommendationRate: number | null;
+      recommendationRatePrev: number | null;
+      mentionRate: number | null;
+      mentionRatePrev: number | null;
+      sov: number | null;
+    }[];
+  }[];
 }
 
 // ───────── Executive summary ─────────
@@ -600,6 +620,10 @@ export interface Executive {
     brands: { name: string; isOwn: boolean }[];
   }[];
   areas: { located: number; locatedShare: number; top: { name: string; total: number; netSentiment: number; change: number | null }[] };
+  topicByBrand: {
+    brands: { brandId: number; name: string; isOwn: boolean; total: number }[];
+    topics: { categoryId: number; name: string; total: number; cells: Record<string, { mentions: number; share: number; index: number | null }> }[];
+  };
 }
 
 export type MomentResult = "won" | "lost" | "absent" | "no-posts" | "no-data";

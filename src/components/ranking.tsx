@@ -5,7 +5,7 @@ import { Segmented } from "@/components/segmented";
 import { Notice, Skeleton } from "@/components/ui";
 import { fetcher } from "@/lib/api";
 import { type Filters, filterQuery } from "@/lib/filters";
-import { channelKeyLabel, fmt, fmtDay, fmtPeriod, fmtSigned } from "@/lib/format";
+import { channelKeyLabel, fmt, fmtDay, fmtPeriod, fmtSigned, titleCase } from "@/lib/format";
 import type { RankCompare, RankDimension, Ranking, RankItem } from "@/lib/types";
 
 export const COMPARE_LABEL: Record<RankCompare, string> = {
@@ -54,7 +54,8 @@ function VolumeChange({ pct }: { pct: number | null }) {
   return <span className={`num ${pct > 0 ? "text-ink" : pct < 0 ? "text-muted" : "text-muted"}`}>{fmtSigned(pct)}%</span>;
 }
 
-const labelOf = (dimension: RankDimension, label: string) => (dimension === "channel" ? channelKeyLabel(label) : label);
+const labelOf = (dimension: RankDimension, label: string) =>
+  dimension === "channel" ? channelKeyLabel(label) : ["circle", "region", "area"].includes(dimension) ? titleCase(label) : label;
 
 export function useRanking(projectId: number, filters: Filters, dimension: RankDimension, compare: RankCompare, min = 3) {
   return useSWR<Ranking>(

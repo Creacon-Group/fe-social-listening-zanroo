@@ -3,7 +3,7 @@
 import { useParams } from "next/navigation";
 import useSWR from "swr";
 import { fetcher } from "./api";
-import type { Brand, Category, LocationOptions, ProjectSettings, User } from "./types";
+import type { Brand, Category, GroupInfo, LocationOptions, ProjectSettings, User } from "./types";
 
 export function useProjectId() {
   return Number(useParams<{ projectId: string }>().projectId);
@@ -40,7 +40,12 @@ export function useSettings(projectId: number) {
 export const nssHint = (s?: ProjectSettings) =>
   s && !s.nssIncludeNeutral ? "(positive − negative) ÷ (positive + negative) × 100" : "(positive − negative) ÷ total × 100";
 
-/** Provinces, cities and the project's area groups (default grouping until the client's master arrives). */
+/** The client's area master (circle, region, area), provinces and cities. */
 export function useLocationOptions(projectId: number) {
   return useSWR<LocationOptions>(`/api/projects/${projectId}/locations/options`, fetcher);
+}
+
+/** Private Facebook groups in the project, most active first. */
+export function useGroups(projectId: number) {
+  return useSWR<GroupInfo[]>(`/api/projects/${projectId}/analytics/groups`, fetcher);
 }

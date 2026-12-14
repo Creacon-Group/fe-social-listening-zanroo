@@ -19,9 +19,12 @@ export interface Filters {
   paid?: PaidFilter;
   /** regular = public posts; group = (private) Facebook groups. */
   source?: SourceFilter;
-  /** Area group names and province names (any of them). */
+  /** Client area master (any of them), province names and private group names. */
+  regions: string[];
   areas: string[];
   provinces: string[];
+  groups: string[];
+  cities: string[];
   location?: LocationFilter;
 }
 
@@ -39,8 +42,11 @@ function parseFilters(params: Pick<URLSearchParams, "get" | "getAll">): Filters 
     keywords: params.getAll("kw"),
     paid: (["paid", "organic"] as const).find((v) => v === params.get("paid")),
     source: (["regular", "group"] as const).find((v) => v === params.get("source")),
+    regions: params.getAll("region"),
     areas: params.getAll("area"),
     provinces: params.getAll("prov"),
+    groups: params.getAll("group"),
+    cities: params.getAll("city"),
     location: (["known", "unknown"] as const).find((v) => v === params.get("location")),
   };
 }
@@ -71,8 +77,11 @@ export function useFilters() {
       for (const k of next.keywords) q.append("kw", k); // keywords can contain commas
       if (next.paid) q.set("paid", next.paid);
       if (next.source) q.set("source", next.source);
+      for (const r of next.regions) q.append("region", r);
       for (const a of next.areas) q.append("area", a);
       for (const p of next.provinces) q.append("prov", p);
+      for (const g of next.groups) q.append("group", g);
+      for (const c of next.cities) q.append("city", c);
       if (next.location) q.set("location", next.location);
       // Native history update: useSearchParams syncs at once, with no server round trip,
       // so the segmented thumb and chip capsule start sliding on the same frame as the tap.
@@ -99,8 +108,11 @@ export function filterQuery(f: Filters, extra: Record<string, string | number | 
   if (f.keywords.length) q.set("keywords", f.keywords.join(","));
   if (f.paid) q.set("paid", f.paid);
   if (f.source) q.set("source", f.source);
+  for (const r of f.regions) q.append("regions", r);
   for (const a of f.areas) q.append("areas", a);
   for (const p of f.provinces) q.append("provinces", p);
+  for (const g of f.groups) q.append("groups", g);
+  for (const c of f.cities) q.append("cities", c);
   if (f.location) q.set("location", f.location);
   for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== "") q.set(k, String(v));
   return q.toString();
@@ -119,8 +131,11 @@ export function filterBody(f: Filters) {
     ...(f.keywords.length ? { keywords: f.keywords } : {}),
     ...(f.paid ? { paid: f.paid } : {}),
     ...(f.source ? { source: f.source } : {}),
+    ...(f.regions.length ? { regions: f.regions } : {}),
     ...(f.areas.length ? { areas: f.areas } : {}),
     ...(f.provinces.length ? { provinces: f.provinces } : {}),
+    ...(f.groups.length ? { groups: f.groups } : {}),
+    ...(f.cities.length ? { cities: f.cities } : {}),
     ...(f.location ? { location: f.location } : {}),
   };
 }

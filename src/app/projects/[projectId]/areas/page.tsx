@@ -1,35 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import useSWR from "swr";
-import { Sheet } from "@/components/overlay";
 import { CompareControl, RankingTable, useRanking } from "@/components/ranking";
-import {
-  BrandName,
-  btnPrimary,
-  btnQuiet,
-  inputBase,
-  KpiBand,
-  Notice,
-  PageHeader,
-  Panel,
-  SentimentBar,
-  SentimentLegend,
-  Skeleton,
-} from "@/components/ui";
+import { ChipGroup } from "@/components/segmented";
+import { BrandName, btnQuiet, KpiBand, Notice, PageHeader, Panel, SentimentBar, Skeleton } from "@/components/ui";
 import { apiSend, fetcher } from "@/lib/api";
 import { filterQuery, useFilters } from "@/lib/filters";
-import { fmt, fmtPct, fmtPeriod, fmtSigned } from "@/lib/format";
+import { fmt, fmtPct, fmtPeriod, fmtSigned, titleCase } from "@/lib/format";
 import { useAccess } from "@/lib/permissions";
-import { useLocationOptions, useProjectId } from "@/lib/project";
-import type { Areas, LocationOptions, ProvinceStat, RankCompare } from "@/lib/types";
+import { useProjectId } from "@/lib/project";
+import type { AreaNode, Areas, RankCompare } from "@/lib/types";
 
 const tone = (n: number) => (n < 0 ? "text-neg" : n > 0 ? "text-pos" : "text-muted");
+const UNPLACED = "Region not known";
+const label = (s: string) => (s === UNPLACED ? s : titleCase(s));
 
-function Change({ value }: { value: number | null }) {
-  if (value === null) return <span className="text-muted">new</span>;
+function Change({ value, before }: { value: number | null; before: number }) {
+  if (value === null) return <span className="text-muted">{before ? "–" : "new"}</span>;
   return <span className={value > 0 ? "text-ink" : "text-muted"}>{fmtSigned(value)}%</span>;
 }
 
@@ -44,14 +33,8 @@ function Coverage({ data }: { data: Areas }) {
   const total = Math.max(data.total, 1);
   return (
     <div>
-      <div
-        role="img"
-        aria-label={parts.map((p) => `${p.label} ${fmt(p.value)}`).join(", ")}
-        className="flex h-3 w-full gap-px overflow-hidden rounded-full bg-line"
-      >
-        {parts.map((p) =>
-          p.value ? <span key={p.key} style={{ width: `${(p.value / total) * 100}%`, background: p.color }} className="h-full" /> : null,
-        )}
+      <div role="img" aria-label={parts.map((p) => `${p.label} ${fmt(p.value)}`).join(", ")} className="flex h-3 w-full gap-px overflow-hidden rounded-full bg-line">
+        {parts.map((p) => (p.value ? <span key={p.key} style={{ width: `${(p.value / total) * 100}%`, background: p.color }} className="h-full" /> : null))}
       </div>
       <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-muted">
         {parts.map((p) => (
@@ -65,156 +48,75 @@ function Coverage({ data }: { data: Areas }) {
   );
 }
 
-function ProvinceRow({ p, max, onOpen }: { p: ProvinceStat; max: number; onOpen: () => void }) {
-  const [open, setOpen] = useState(false);
+/**
+ * One row per region / area / city with volume, change, net sentiment and share of voice per brand.
+ * The leading brand of each row is bold; own brands carry the highlighter.
+ */
+function SovTable({
+  rows,
+  brands,
+  first,
+  showParent,
+  onPick,
+}: {
+  rows: AreaNode[];
+  brands: Areas["brands"];
+  first: string;
+  showParent?: string;
+  onPick?: (n: AreaNode) => void;
+}) {
+  if (!rows.length) return <p className="text-sm text-muted">No mentions with a location here in this period.</p>;
   return (
-    <li className="py-3">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(9rem,13rem)_1fr_auto] sm:items-center sm:gap-4">
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-expanded={open}
-          className="flex min-w-0 items-center gap-2 text-left font-semibold hover:underline"
-        >
-          <span aria-hidden className={`text-xs text-muted transition-transform ${open ? "rotate-90" : ""}`}>
-            ▸
-          </span>
-          <span className="truncate">{p.name}</span>
-        </button>
-        <span className="block" style={{ width: `${Math.max((p.total / max) * 100, 2)}%` }}>
-          <SentimentBar counts={p} />
-        </span>
-        <span className="flex flex-wrap items-baseline gap-x-4 text-sm sm:justify-end">
-          <span className="num font-semibold">{fmt(p.total)}</span>
-          <span className="num text-muted">{fmtPct(p.share)}</span>
-          <span className={`num ${tone(p.netSentiment)}`}>net {fmtSigned(p.netSentiment)}</span>
-          <span className="num t-caption">
-            <Change value={p.change} />
-          </span>
-        </span>
-      </div>
-      {open && (
-        <div className="mt-3 grid gap-4 rounded-lg bg-surface p-3 text-sm sm:grid-cols-3">
-          <div>
-            <p className="t-label mb-1.5 text-muted">Cities</p>
-            {p.cities.length ? (
-              <ul className="space-y-1">
-                {p.cities.map((c) => (
-                  <li key={c.city} className="flex justify-between gap-2">
-                    <span className="truncate">{c.city}</span>
-                    <span className="num text-muted">{fmt(c.total)}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-muted">Only the province is known.</p>
-            )}
-          </div>
-          <div>
-            <p className="t-label mb-1.5 text-muted">Topics</p>
-            {p.topics.length ? (
-              <ul className="space-y-1">
-                {p.topics.map((t) => (
-                  <li key={t.name} className="flex justify-between gap-2">
-                    <span className="truncate">{t.name}</span>
-                    <span className="num text-muted">{fmt(t.total)}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-muted">No topic yet.</p>
-            )}
-          </div>
-          <div>
-            <p className="t-label mb-1.5 text-muted">Share of voice</p>
-            {p.brands.length ? (
-              <ul className="space-y-1">
-                {p.brands.map((b) => (
-                  <li key={b.brandId} className="flex justify-between gap-2">
-                    <BrandName name={b.name} own={b.isOwn} />
-                    <span className="num text-muted">{fmtPct(b.sov)}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-muted">No brand named.</p>
-            )}
-          </div>
-          <button type="button" onClick={onOpen} className="text-left text-xs font-semibold text-ink underline sm:col-span-3">
-            See the {fmt(p.total)} mentions from {p.name}
-          </button>
-        </div>
-      )}
-    </li>
-  );
-}
-
-/** Province → area table. Saving replaces the placeholder grouping with the client's own. */
-function AreaGroupsEditor({ projectId, options, onSaved }: { projectId: number; options: LocationOptions; onSaved: () => void }) {
-  const initial = Object.fromEntries(
-    options.provinces.map((p) => [p, Object.entries(options.areaGroups).find(([, list]) => list.includes(p))?.[0] ?? ""]),
-  );
-  const [areaOf, setAreaOf] = useState<Record<string, string>>(initial);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const names = [...new Set(Object.values(areaOf).filter(Boolean))].sort();
-
-  async function save(groups: Record<string, string[]> | null) {
-    setBusy(true);
-    setErr(null);
-    try {
-      await apiSend(`/api/projects/${projectId}/locations/area-groups`, "PUT", { groups });
-      onSaved();
-    } catch (e) {
-      setErr((e as Error).message);
-      setBusy(false);
-    }
-  }
-  const grouped = () => {
-    const g: Record<string, string[]> = {};
-    for (const [p, a] of Object.entries(areaOf)) if (a.trim()) (g[a.trim()] ??= []).push(p);
-    return g;
-  };
-
-  return (
-    <div className="space-y-4">
-      <p className="text-sm text-muted">
-        Type or pick the area each province belongs to. Provinces left empty show as Unassigned. Area names can&apos;t contain commas.
-      </p>
-      <datalist id="area-names">
-        {names.map((n) => (
-          <option key={n} value={n} />
-        ))}
-      </datalist>
-      <ul className="divide-y divide-line">
-        {options.provinces.map((p) => (
-          <li key={p} className="grid grid-cols-[1fr_1fr] items-center gap-3 py-1.5 text-sm">
-            <span>{p}</span>
-            <input
-              list="area-names"
-              value={areaOf[p] ?? ""}
-              aria-label={`Area of ${p}`}
-              onChange={(e) => setAreaOf({ ...areaOf, [p]: e.target.value.replace(/,/g, " ") })}
-              className={`${inputBase} min-h-9 w-full py-1`}
-            />
-          </li>
-        ))}
-      </ul>
-      {err && (
-        <p role="alert" className="text-sm text-neg">
-          {err}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={() => void save(grouped())} className={btnPrimary}>
-          {busy ? "Saving…" : "Save areas"}
-        </button>
-        {!options.isDefault && (
-          <button type="button" disabled={busy} onClick={() => void save(null)} className={btnQuiet}>
-            Back to the default grouping
-          </button>
-        )}
-      </div>
+    <div className="-mx-4 overflow-x-auto px-4 md:-mx-5 md:px-5">
+      <table className="w-full min-w-[44rem] text-sm">
+        <thead>
+          <tr className="border-b border-line text-left text-xs text-muted">
+            <th className="py-2 pr-3 font-semibold">{first}</th>
+            {showParent && <th className="px-2 py-2 font-semibold">{showParent}</th>}
+            <th className="px-2 py-2 text-right font-semibold">Mentions</th>
+            <th className="px-2 py-2 text-right font-semibold">Change</th>
+            <th className="px-2 py-2 text-right font-semibold">Net</th>
+            {brands.map((b) => (
+              <th key={b.brandId} className="px-2 py-2 text-right font-semibold">
+                <BrandName name={b.name} own={b.isOwn} />
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const lead = Math.max(0, ...Object.values(r.sov));
+            return (
+              <tr key={`${r.parent}-${r.name}`} className="border-b border-line last:border-0">
+                <td className="py-2.5 pr-3 font-semibold">
+                  {onPick ? (
+                    <button type="button" onClick={() => onPick(r)} className="text-left hover:underline" title={`Filter to ${label(r.name)}`}>
+                      {label(r.name)}
+                    </button>
+                  ) : (
+                    label(r.name)
+                  )}
+                </td>
+                {showParent && <td className="px-2 py-2.5 text-xs text-muted">{r.parent ? label(r.parent) : "–"}</td>}
+                <td className="num px-2 py-2.5 text-right font-semibold">{fmt(r.total)}</td>
+                <td className="num px-2 py-2.5 text-right">
+                  <Change value={r.change} before={r.previousTotal} />
+                </td>
+                <td className={`num px-2 py-2.5 text-right ${tone(r.netSentiment)}`}>{r.total ? fmtSigned(r.netSentiment) : "–"}</td>
+                {brands.map((b) => {
+                  const v = r.sov[b.brandId];
+                  return (
+                    <td key={b.brandId} className={`num px-2 py-2.5 text-right ${v && v === lead ? "font-bold text-ink" : "text-muted"}`}>
+                      {v ? fmtPct(v) : "–"}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="t-caption mt-2 text-muted">Share of voice = share of the mentions that name a brand. The leading brand of each row is bold.</p>
     </div>
   );
 }
@@ -262,25 +164,18 @@ function DetectButton({ projectId, onDone }: { projectId: number; onDone: () => 
 
 export default function AreasPage() {
   const projectId = useProjectId();
-  const router = useRouter();
   const { filters, setFilters } = useFilters();
   const { can } = useAccess(projectId);
   const { data, error, mutate } = useSWR<Areas>(`/api/projects/${projectId}/analytics/areas?${filterQuery(filters)}`, fetcher, {
     keepPreviousData: true,
   });
-  const { data: options, mutate: mutateOptions } = useLocationOptions(projectId);
   const [compare, setCompare] = useState<RankCompare>("wow");
-  const ranking = useRanking(projectId, filters, "province", compare, 1);
-  const [editing, setEditing] = useState(false);
-  const closeEditor = useCallback(() => setEditing(false), []);
-  const isAdmin = can("settings.manage");
+  const [rankBy, setRankBy] = useState<"region" | "area" | "city">("region");
+  const ranking = useRanking(projectId, filters, rankBy, compare, 1);
+  const [regionPick, setRegionPick] = useState<string | null>(null);
 
-  const mentionsWith = (patch: (q: URLSearchParams) => void) => {
-    const q = new URLSearchParams(window.location.search);
-    patch(q);
-    router.push(`/projects/${projectId}/mentions?${q.toString()}`);
-  };
-  const maxProvince = Math.max(1, ...(data?.provinces.map((p) => p.total) ?? [1]));
+  const areas = data?.areas.filter((a) => !regionPick || a.parent === regionPick) ?? [];
+  const regionsWithAreas = [...new Set(data?.areas.map((a) => a.parent).filter((p): p is string => !!p) ?? [])];
 
   return (
     <div className="space-y-5">
@@ -288,33 +183,21 @@ export default function AreasPage() {
         title="Areas"
         detail={
           data
-            ? `${fmtPeriod(data.period)}. ${fmt(data.located)} of ${fmt(data.total)} mentions (${fmtPct(data.locatedShare)}) have a location.`
+            ? `${fmtPeriod(data.period)}. ${fmt(data.located)} of ${fmt(data.total)} mentions (${fmtPct(data.locatedShare)}) have a location, mapped to Indosat's circles, regions and areas.`
             : undefined
         }
         actions={
-          isAdmin ? (
-            <span className="flex flex-wrap items-center gap-2">
-              <DetectButton
-                projectId={projectId}
-                onDone={() => {
-                  void mutate();
-                  void ranking.mutate();
-                }}
-              />
-              <button type="button" onClick={() => setEditing(true)} className={`${btnQuiet} min-h-9 px-3 text-xs`}>
-                Edit area groups
-              </button>
-            </span>
+          can("settings.manage") ? (
+            <DetectButton
+              projectId={projectId}
+              onDone={() => {
+                void mutate();
+                void ranking.mutate();
+              }}
+            />
           ) : undefined
         }
       />
-
-      {options?.isDefault && (
-        <Notice>
-          Areas use a placeholder grouping of the 38 provinces until the client&apos;s area master is set.
-          {isAdmin ? " Use Edit area groups to enter it." : ""}
-        </Notice>
-      )}
 
       {error ? (
         <Notice tone="error">Couldn&apos;t load areas: {error.message}</Notice>
@@ -335,72 +218,90 @@ export default function AreasPage() {
             <Coverage data={data} />
             <p className="mt-3 text-xs text-muted">
               Most posts don&apos;t say where they come from, so area numbers describe the mentions that do.{" "}
-              <button type="button" onClick={() => setFilters({ location: "unknown", areas: [], provinces: [] })} className="font-semibold text-ink underline">
+              <button
+                type="button"
+                onClick={() => setFilters({ location: "unknown", regions: [], areas: [], provinces: [], cities: [] })}
+                className="font-semibold text-ink underline"
+              >
                 Filter to mentions without a location
               </button>
               . Analysts can set the area of a post from its card on the Mentions page.
             </p>
           </Panel>
 
-          <Panel title="By area" aside={<SentimentLegend />}>
-            {data.areas.every((a) => !a.total) ? (
-              <p className="text-sm text-muted">No mentions with a location in this period.</p>
-            ) : (
-              <div className="-mx-4 overflow-x-auto px-4 md:-mx-5 md:px-5">
-                <table className="w-full min-w-[40rem] text-sm">
-                  <thead>
-                    <tr className="border-b border-line text-left text-xs text-muted">
-                      <th className="py-2 pr-3 font-semibold">Area</th>
-                      <th className="px-3 py-2 font-semibold">Sentiment</th>
-                      <th className="px-3 py-2 text-right font-semibold">Mentions</th>
-                      <th className="px-3 py-2 text-right font-semibold">Share</th>
-                      <th className="px-3 py-2 text-right font-semibold">Change</th>
-                      <th className="px-3 py-2 text-right font-semibold">Net</th>
-                      <th className="py-2 pl-3 font-semibold">Top provinces</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.areas.map((a) => (
-                      <tr key={a.name} className="border-b border-line last:border-0">
-                        <td className="py-2.5 pr-3 font-semibold">
-                          <button
-                            type="button"
-                            onClick={() => setFilters({ areas: [a.name], provinces: [], location: undefined })}
-                            className="text-left hover:underline"
-                            title={`Filter the dashboard to ${a.name}`}
-                          >
-                            {a.name}
-                          </button>
-                        </td>
-                        <td className="w-32 px-3 py-2.5">{a.total ? <SentimentBar counts={a} height="h-2" /> : null}</td>
-                        <td className="num px-3 py-2.5 text-right font-semibold">{fmt(a.total)}</td>
-                        <td className="num px-3 py-2.5 text-right text-muted">{fmtPct(a.share)}</td>
-                        <td className="num px-3 py-2.5 text-right">{a.total || a.previousTotal ? <Change value={a.change} /> : "–"}</td>
-                        <td className={`num px-3 py-2.5 text-right ${tone(a.netSentiment)}`}>{a.total ? fmtSigned(a.netSentiment) : "–"}</td>
-                        <td className="max-w-[16rem] truncate py-2.5 pl-3 text-xs text-muted">
-                          {a.topProvinces.map((p) => `${p.name} ${fmt(p.total)}`).join(", ") || "–"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+          {data.circles.length > 0 && (
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {data.circles.map((c) => (
+                <div key={c.name} className="glass rounded-[18px] p-4">
+                  <p className="t-label text-muted">{label(c.name)}</p>
+                  <p className="t-figure num mt-2">{fmt(c.total)}</p>
+                  <p className="mt-1 text-xs text-muted">
+                    {fmtPct(c.share)} of located · <span className={tone(c.netSentiment)}>net {fmtSigned(c.netSentiment)}</span>
+                  </p>
+                  <div className="mt-2">
+                    <SentimentBar counts={c} height="h-1.5" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <Panel title="Share of voice by region">
+            <SovTable
+              rows={data.regions}
+              brands={data.brands}
+              first="Region"
+              showParent="Circle"
+              onPick={(r) => r.name !== UNPLACED && setFilters({ regions: [r.name], areas: [], location: undefined })}
+            />
           </Panel>
 
-          <div className="grid gap-5 xl:grid-cols-[3fr_2fr]">
-            <Panel title="Provinces" aside="Open one for cities, topics and share of voice">
-              {data.provinces.length === 0 ? (
-                <p className="text-sm text-muted">No mentions with a location in this period.</p>
-              ) : (
-                <ul className="divide-y divide-line">
-                  {data.provinces.map((p) => (
-                    <ProvinceRow key={p.name} p={p} max={maxProvince} onOpen={() => mentionsWith((q) => q.append("prov", p.name))} />
-                  ))}
-                </ul>
-              )}
+          <Panel title="Share of voice by area">
+            {regionsWithAreas.length > 1 && (
+              <div className="mb-3">
+                <ChipGroup
+                  single
+                  items={[
+                    { key: "all", label: "All regions", on: !regionPick, onClick: () => setRegionPick(null) },
+                    ...regionsWithAreas.map((r) => ({ key: r, label: label(r), on: regionPick === r, onClick: () => setRegionPick(r) })),
+                  ]}
+                />
+              </div>
+            )}
+            <SovTable
+              rows={areas}
+              brands={data.brands}
+              first="Area"
+              showParent="Region"
+              onPick={(a) => setFilters({ areas: [a.name], location: undefined })}
+            />
+            <p className="t-caption mt-1 text-muted">
+              Mentions that name a city spanning several areas (for example Bekasi or Bandung) count for the region only.
+            </p>
+          </Panel>
+
+          <div className="grid gap-5 xl:grid-cols-[3fr_2fr] [&>*]:min-w-0">
+            <Panel title="Share of voice by city">
+              <SovTable rows={data.cities.slice(0, 20)} brands={data.brands} first="City" showParent="Area / region" onPick={(c) => setFilters({ cities: [c.name] })} />
             </Panel>
-            <Panel title="Province ranking" aside={<CompareControl value={compare} onChange={setCompare} />}>
+            <Panel
+              title="Ranking"
+              aside={
+                <span className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={rankBy}
+                    onChange={(e) => setRankBy(e.target.value as typeof rankBy)}
+                    aria-label="Rank by"
+                    className="min-h-8 rounded-lg bg-card px-2 text-xs ring-1 ring-line ring-inset"
+                  >
+                    <option value="region">Regions</option>
+                    <option value="area">Areas</option>
+                    <option value="city">Cities</option>
+                  </select>
+                  <CompareControl value={compare} onChange={setCompare} />
+                </span>
+              }
+            >
               <RankingTable data={ranking.data} error={ranking.error} limit={10} />
               <Link href={`/projects/${projectId}/rankings`} className="mt-3 inline-block text-xs font-semibold text-ink underline">
                 All rankings
@@ -409,23 +310,6 @@ export default function AreasPage() {
           </div>
         </>
       )}
-
-      <Sheet open={editing} onClose={closeEditor} title="Area groups">
-        {options ? (
-          <AreaGroupsEditor
-            projectId={projectId}
-            options={options}
-            onSaved={() => {
-              setEditing(false);
-              void mutateOptions();
-              void mutate();
-              void ranking.mutate();
-            }}
-          />
-        ) : (
-          <Skeleton className="h-64" />
-        )}
-      </Sheet>
     </div>
   );
 }

@@ -12,8 +12,9 @@ import type { RankCompare, RankDimension, RankItem } from "@/lib/types";
 const DIMENSIONS: { value: RankDimension; label: string; hint: string }[] = [
   { value: "topic", label: "Topics", hint: "Topic categories" },
   { value: "brand", label: "Brands", hint: "Brands by mentions" },
-  { value: "area", label: "Areas", hint: "Area groups, mentions with a location only" },
-  { value: "province", label: "Provinces", hint: "Mentions with a location only" },
+  { value: "region", label: "Regions", hint: "Indosat regions, mentions with a location only" },
+  { value: "area", label: "Areas", hint: "Indosat areas, mentions with a location only" },
+  { value: "city", label: "Cities", hint: "Mentions that name a city" },
   { value: "channel", label: "Channels", hint: "Facebook groups count as their own channel" },
   { value: "group", label: "Groups", hint: "Private Facebook groups" },
   { value: "keyword", label: "Keywords", hint: "Zanroo keywords, including campaign keywords" },
@@ -33,10 +34,11 @@ export default function RankingsPage() {
   const pick = (i: RankItem) => {
     const q = new URLSearchParams(window.location.search);
     if (dimension === "topic") q.set("categories", i.key);
+    else if (dimension === "region") q.append("region", i.key);
     else if (dimension === "area") q.append("area", i.key);
-    else if (dimension === "province") q.append("prov", i.key);
+    else if (dimension === "city") q.append("city", i.key);
     else if (dimension === "keyword") q.append("kw", i.label);
-    else if (dimension === "group") q.set("source", "group");
+    else if (dimension === "group") q.append("group", i.key);
     else return;
     router.push(`/projects/${projectId}/mentions?${q.toString()}`);
   };
@@ -75,7 +77,7 @@ export default function RankingsPage() {
         }
       >
         {hint && <p className="-mt-2 mb-3 text-xs text-muted">{hint}.</p>}
-        <RankingTable data={data} error={error} onPick={["topic", "area", "province", "keyword", "group"].includes(dimension) ? pick : undefined} />
+        <RankingTable data={data} error={error} onPick={["topic", "region", "area", "city", "keyword", "group"].includes(dimension) ? pick : undefined} />
         <p className="t-caption mt-4 text-muted">
           WoW: the last 7 days against the 7 before. MoM: this month so far against the same days of last month. YoY: this month so far against the
           same days a year earlier. Ties share a rank (1, 1, 3).

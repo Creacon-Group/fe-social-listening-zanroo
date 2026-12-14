@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Popover, useMedia } from "@/components/overlay";
 import { btnPrimary, btnQuiet, inputBase, SentimentChip } from "@/components/ui";
 import { apiSend } from "@/lib/api";
-import { CHANNEL_LABEL, fmt, fmtCompact, fmtDateTime, webUrl } from "@/lib/format";
+import { CHANNEL_LABEL, fmt, fmtCompact, fmtDateTime, titleCase, webUrl } from "@/lib/format";
 import { useAccess } from "@/lib/permissions";
 import { brandColor, useLocationOptions, useProjectId } from "@/lib/project";
 import type { Mention, MentionLocation } from "@/lib/types";
@@ -19,7 +19,8 @@ function LocationTag({ mentionId, initial }: { mentionId: number; initial: Menti
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const editable = can("locations.tag");
-  const label = loc?.province ? [loc.city, loc.province].filter(Boolean).join(", ") : "No location";
+  const where = loc?.area ? titleCase(loc.area) : loc?.region ? titleCase(loc.region) : null;
+  const label = loc?.province || loc?.region ? [loc?.city, where ?? loc?.province].filter(Boolean).join(", ") : "No location";
   const title = loc?.source ? `Location ${SOURCE_LABEL[loc.source]}` : "No location found";
   const tag = (
     <>
@@ -31,7 +32,7 @@ function LocationTag({ mentionId, initial }: { mentionId: number; initial: Menti
     </>
   );
   if (!editable)
-    return loc?.province ? (
+    return loc?.province || loc?.region ? (
       <span title={title} className="inline-flex items-center gap-1">
         {tag}
       </span>
@@ -44,7 +45,7 @@ function LocationTag({ mentionId, initial }: { mentionId: number; initial: Menti
         onClick={() => setOpen((v) => !v)}
         title={`${title}. Change the area`}
         aria-label={`Area: ${label}. Change`}
-        className={`inline-flex min-h-6 items-center gap-1 rounded-md px-1 hover:bg-surface hover:text-ink ${loc?.province ? "" : "text-muted/80"}`}
+        className={`inline-flex min-h-6 items-center gap-1 rounded-md px-1 hover:bg-surface hover:text-ink ${loc?.province || loc?.region ? "" : "text-muted/80"}`}
       >
         {tag}
       </button>
@@ -77,52 +78,53 @@ function LocationForm({
   onSaved: (l: MentionLocation | null) => void;
 }) {
   const { data } = useLocationOptions(projectId);
-  const [province, setProvince] = useState(current?.province ?? "");
+  const [area, setArea] = useState(current?.area ?? "");
   const [city, setCity] = useState(current?.city ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const save = async (body: { province: string | null; city?: string | null }) => {
+  const save = async (body: { area: string | null; city?: string | null }) => {
     setBusy(true);
     setErr(null);
     try {
       const r = await apiSend<MentionLocation & { id: number }>(`/api/projects/${projectId}/mentions/${mentionId}/location`, "PATCH", body);
-      onSaved(r.province ? { province: r.province, city: r.city, source: r.source } : null);
+      onSaved(r.province || r.region ? { province: r.province, city: r.city, region: r.region, area: r.area, source: r.source } : null);
     } catch (e) {
       setErr((e as Error).message);
       setBusy(false);
     }
   };
+  const province = data?.areas.find((a) => a.name === area)?.province;
   return (
     <form
       className="w-72 space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (province) void save({ province, city: city.trim() || null });
+        if (area) void save({ area, city: city.trim() || null });
       }}
     >
       <p className="text-sm font-semibold">Area of this post</p>
       <label className="block text-xs">
-        <span className="mb-1 block text-muted">Province</span>
-        <select value={province} onChange={(e) => setProvince(e.target.value)} className={`${inputBase} w-full`} data-autofocus>
-          <option value="">Choose a province</option>
-          {data?.provinces.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
+        <span className="mb-1 block text-muted">Indosat area</span>
+        <select value={area} onChange={(e) => setArea(e.target.value)} className={`${inputBase} w-full`} data-autofocus>
+          <option value="">Choose an area</option>
+          {data?.regions.map((r) => (
+            <optgroup key={r.name} label={titleCase(r.name)}>
+              {data.areas
+                .filter((a) => a.region === r.name)
+                .map((a) => (
+                  <option key={a.name} value={a.name}>
+                    {titleCase(a.name)}
+                  </option>
+                ))}
+            </optgroup>
           ))}
         </select>
       </label>
       <label className="block text-xs">
         <span className="mb-1 block text-muted">City or regency (optional)</span>
-        <input
-          value={city}
-          onChange={(e) => setCity(e.target.value)}
-          list={`cities-${mentionId}`}
-          maxLength={80}
-          className={`${inputBase} w-full`}
-        />
+        <input value={city} onChange={(e) => setCity(e.target.value)} list={`cities-${mentionId}`} maxLength={80} className={`${inputBase} w-full`} />
         <datalist id={`cities-${mentionId}`}>
-          {(data?.cities[province] ?? []).map((c) => (
+          {(province ? (data?.cities[province] ?? []) : []).map((c) => (
             <option key={c} value={c} />
           ))}
         </datalist>
@@ -133,11 +135,11 @@ function LocationForm({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={busy || !province} className={`${btnPrimary} min-h-9 px-4`}>
+        <button type="submit" disabled={busy || !area} className={`${btnPrimary} min-h-9 px-4`}>
           {busy ? "Saving…" : "Save"}
         </button>
         {current?.source === "manual" && (
-          <button type="button" disabled={busy} onClick={() => void save({ province: null })} className={`${btnQuiet} min-h-9 px-3`}>
+          <button type="button" disabled={busy} onClick={() => void save({ area: null })} className={`${btnQuiet} min-h-9 px-3`}>
             Use automatic
           </button>
         )}

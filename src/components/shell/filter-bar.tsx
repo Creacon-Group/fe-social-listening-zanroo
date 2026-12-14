@@ -9,8 +9,8 @@ import { btnPrimary, btnQuiet, inputBase } from "@/components/ui";
 import { fetcher } from "@/lib/api";
 import { useBusy } from "@/lib/busy";
 import { filterQuery, useFilters } from "@/lib/filters";
-import { CHANNEL_LABEL, fmtDay, SENTIMENT_LABEL } from "@/lib/format";
-import { useCategories, useDataAsOf, useLocationOptions, useProjectId } from "@/lib/project";
+import { CHANNEL_LABEL, fmtDay, SENTIMENT_LABEL, titleCase } from "@/lib/format";
+import { useCategories, useDataAsOf, useGroups, useLocationOptions, useProjectId } from "@/lib/project";
 import type { Channel, Keywords, RangePreset, Sentiment } from "@/lib/types";
 
 const CHANNELS: Channel[] = ["X", "TIKTOK", "INSTAGRAM", "ONLINE_NEWS", "FACEBOOK", "YOUTUBE"];
@@ -75,42 +75,62 @@ function KeywordChoices() {
   );
 }
 
-/** Area groups (the client's area master, or the default grouping) and mentions without a location. */
+/** Regions of the client's area master, and mentions without a location. Areas and cities are picked on the Areas page. */
 function AreaChoices() {
   const { filters, setFilters } = useFilters();
   const { data } = useLocationOptions(useProjectId());
   if (!data) return null;
-  const areas = Object.keys(data.areaGroups);
   return (
     <fieldset>
-      <legend className="mb-2 text-sm font-semibold">Area</legend>
+      <legend className="mb-2 text-sm font-semibold">Region</legend>
       <ChipGroup
         items={[
           {
             key: "all",
-            label: "All areas",
-            on: !filters.areas.length && !filters.provinces.length && !filters.location,
-            onClick: () => setFilters({ areas: [], provinces: [], location: undefined }),
+            label: "All regions",
+            on: !filters.regions.length && !filters.areas.length && !filters.provinces.length && !filters.cities.length && !filters.location,
+            onClick: () => setFilters({ regions: [], areas: [], provinces: [], cities: [], location: undefined }),
           },
-          ...areas.map((a) => ({
-            key: `a:${a}`,
-            label: a,
-            on: filters.areas.includes(a),
-            onClick: () => setFilters((f) => ({ areas: toggle(f.areas, a), location: undefined })),
+          ...data.regions.map((r) => ({
+            key: `r:${r.name}`,
+            label: titleCase(r.name),
+            on: filters.regions.includes(r.name),
+            onClick: () => setFilters((f) => ({ regions: toggle(f.regions, r.name), location: undefined })),
           })),
           {
             key: "unknown",
             label: "No location",
             on: filters.location === "unknown",
             onClick: () =>
-              setFilters((f) => ({ location: f.location === "unknown" ? undefined : "unknown", areas: [], provinces: [] })),
+              setFilters((f) => ({ location: f.location === "unknown" ? undefined : "unknown", regions: [], areas: [], provinces: [] })),
           },
         ]}
       />
-      <p className="mt-1.5 text-xs text-muted">
-        From Zanroo&apos;s location or a place named in the post. Pick a province on the Areas page.
-      </p>
+      <p className="mt-1.5 text-xs text-muted">Indosat&apos;s regions. Pick an area or city on the Areas page.</p>
     </fieldset>
+  );
+}
+
+/** Specific private groups (Facebook groups Zanroo monitors). */
+function GroupChoices() {
+  const { filters, setFilters } = useFilters();
+  const { data } = useGroups(useProjectId());
+  if (!data?.length) return null;
+  return (
+    <div className="mt-2">
+      <p className="mb-1.5 text-xs text-muted">Or pick groups:</p>
+      <ChipGroup
+        items={[
+          { key: "all", label: "All groups", on: !filters.groups.length, onClick: () => setFilters({ groups: [] }) },
+          ...data.slice(0, 20).map((g) => ({
+            key: `g:${g.name}`,
+            label: `${g.name} (${g.total.toLocaleString("en-GB")})`,
+            on: filters.groups.includes(g.name),
+            onClick: () => setFilters((f) => ({ groups: toggle(f.groups, g.name), source: undefined })),
+          })),
+        ]}
+      />
+    </div>
   );
 }
 
@@ -131,6 +151,7 @@ function FilterChoices() {
           ]}
         />
         <p className="mt-1.5 text-xs text-muted">Private groups are the Facebook groups Zanroo monitors.</p>
+        <GroupChoices />
       </fieldset>
       <fieldset>
         <legend className="mb-2 text-sm font-semibold">Owned or earned</legend>
@@ -339,8 +360,11 @@ export function FilterBar({ projectId }: { projectId: number }) {
     (filters.voice ? 1 : 0) +
     (filters.paid ? 1 : 0) +
     (filters.source ? 1 : 0) +
+    filters.regions.length +
     filters.areas.length +
     filters.provinces.length +
+    filters.groups.length +
+    filters.cities.length +
     (filters.location ? 1 : 0);
   const cleared = {
     channels: [],
@@ -350,8 +374,11 @@ export function FilterBar({ projectId }: { projectId: number }) {
     voice: undefined,
     paid: undefined,
     source: undefined,
+    regions: [],
     areas: [],
     provinces: [],
+    groups: [],
+    cities: [],
     location: undefined,
   };
   const setRange = (range: RangePreset) => {
@@ -499,8 +526,17 @@ export function FilterBar({ projectId }: { projectId: number }) {
                 onRemove={() => setFilters({ source: undefined })}
               />
             )}
+            {filters.regions.map((r) => (
+              <ActiveChip key={`region-${r}`} label={titleCase(r)} onRemove={() => setFilters((f) => ({ regions: toggle(f.regions, r) }))} />
+            ))}
             {filters.areas.map((a) => (
-              <ActiveChip key={`area-${a}`} label={a} onRemove={() => setFilters((f) => ({ areas: toggle(f.areas, a) }))} />
+              <ActiveChip key={`area-${a}`} label={titleCase(a)} onRemove={() => setFilters((f) => ({ areas: toggle(f.areas, a) }))} />
+            ))}
+            {filters.cities.map((c) => (
+              <ActiveChip key={`city-${c}`} label={c} onRemove={() => setFilters((f) => ({ cities: toggle(f.cities, c) }))} />
+            ))}
+            {filters.groups.map((g) => (
+              <ActiveChip key={`group-${g}`} label={g} onRemove={() => setFilters((f) => ({ groups: toggle(f.groups, g) }))} />
             ))}
             {filters.provinces.map((p) => (
               <ActiveChip key={`prov-${p}`} label={p} onRemove={() => setFilters((f) => ({ provinces: toggle(f.provinces, p) }))} />
