@@ -10,7 +10,7 @@ import { fetcher } from "@/lib/api";
 import { useBusy } from "@/lib/busy";
 import { filterQuery, useFilters } from "@/lib/filters";
 import { CHANNEL_LABEL, fmtDay, SENTIMENT_LABEL } from "@/lib/format";
-import { useCategories, useDataAsOf, useProjectId } from "@/lib/project";
+import { useCategories, useDataAsOf, useLocationOptions, useProjectId } from "@/lib/project";
 import type { Channel, Keywords, RangePreset, Sentiment } from "@/lib/types";
 
 const CHANNELS: Channel[] = ["X", "TIKTOK", "INSTAGRAM", "ONLINE_NEWS", "FACEBOOK", "YOUTUBE"];
@@ -75,12 +75,63 @@ function KeywordChoices() {
   );
 }
 
+/** Area groups (the client's area master, or the default grouping) and mentions without a location. */
+function AreaChoices() {
+  const { filters, setFilters } = useFilters();
+  const { data } = useLocationOptions(useProjectId());
+  if (!data) return null;
+  const areas = Object.keys(data.areaGroups);
+  return (
+    <fieldset>
+      <legend className="mb-2 text-sm font-semibold">Area</legend>
+      <ChipGroup
+        items={[
+          {
+            key: "all",
+            label: "All areas",
+            on: !filters.areas.length && !filters.provinces.length && !filters.location,
+            onClick: () => setFilters({ areas: [], provinces: [], location: undefined }),
+          },
+          ...areas.map((a) => ({
+            key: `a:${a}`,
+            label: a,
+            on: filters.areas.includes(a),
+            onClick: () => setFilters((f) => ({ areas: toggle(f.areas, a), location: undefined })),
+          })),
+          {
+            key: "unknown",
+            label: "No location",
+            on: filters.location === "unknown",
+            onClick: () =>
+              setFilters((f) => ({ location: f.location === "unknown" ? undefined : "unknown", areas: [], provinces: [] })),
+          },
+        ]}
+      />
+      <p className="mt-1.5 text-xs text-muted">
+        From Zanroo&apos;s location or a place named in the post. Pick a province on the Areas page.
+      </p>
+    </fieldset>
+  );
+}
+
 /** Channel and sentiment choices. The same content goes in the desktop popover and the phone sheet. */
 function FilterChoices() {
   const { filters, setFilters } = useFilters();
   const { data: categories } = useCategories(useProjectId());
   return (
     <div className="space-y-5">
+      <fieldset>
+        <legend className="mb-2 text-sm font-semibold">Source</legend>
+        <ChipGroup
+          single
+          items={[
+            { key: "all", label: "All sources", on: !filters.source, onClick: () => setFilters({ source: undefined }) },
+            { key: "regular", label: "Regular (public)", on: filters.source === "regular", onClick: () => setFilters({ source: "regular" }) },
+            { key: "group", label: "Private groups", on: filters.source === "group", onClick: () => setFilters({ source: "group" }) },
+          ]}
+        />
+        <p className="mt-1.5 text-xs text-muted">Private groups are the Facebook groups Zanroo monitors.</p>
+      </fieldset>
       <fieldset>
         <legend className="mb-2 text-sm font-semibold">Owned or earned</legend>
         <ChipGroup
@@ -123,6 +174,7 @@ function FilterChoices() {
           ]}
         />
       </fieldset>
+      <AreaChoices />
       <fieldset>
         <legend className="mb-2 text-sm font-semibold">Sentiment</legend>
         <ChipGroup
@@ -285,8 +337,23 @@ export function FilterBar({ projectId }: { projectId: number }) {
     filters.categories.length +
     filters.keywords.length +
     (filters.voice ? 1 : 0) +
-    (filters.paid ? 1 : 0);
-  const cleared = { channels: [], sentiments: [], categories: [], keywords: [], voice: undefined, paid: undefined };
+    (filters.paid ? 1 : 0) +
+    (filters.source ? 1 : 0) +
+    filters.areas.length +
+    filters.provinces.length +
+    (filters.location ? 1 : 0);
+  const cleared = {
+    channels: [],
+    sentiments: [],
+    categories: [],
+    keywords: [],
+    voice: undefined,
+    paid: undefined,
+    source: undefined,
+    areas: [],
+    provinces: [],
+    location: undefined,
+  };
   const setRange = (range: RangePreset) => {
     if (range !== "custom") return setFilters({ range });
     setFilters({
@@ -423,6 +490,26 @@ export function FilterBar({ projectId }: { projectId: number }) {
                 key="voice"
                 label={filters.voice === "owned" ? "Owned" : "Earned"}
                 onRemove={() => setFilters({ voice: undefined })}
+              />
+            )}
+            {filters.source && (
+              <ActiveChip
+                key="source"
+                label={filters.source === "group" ? "Private groups" : "Regular sources"}
+                onRemove={() => setFilters({ source: undefined })}
+              />
+            )}
+            {filters.areas.map((a) => (
+              <ActiveChip key={`area-${a}`} label={a} onRemove={() => setFilters((f) => ({ areas: toggle(f.areas, a) }))} />
+            ))}
+            {filters.provinces.map((p) => (
+              <ActiveChip key={`prov-${p}`} label={p} onRemove={() => setFilters((f) => ({ provinces: toggle(f.provinces, p) }))} />
+            ))}
+            {filters.location && (
+              <ActiveChip
+                key="location"
+                label={filters.location === "unknown" ? "No location" : "With location"}
+                onRemove={() => setFilters({ location: undefined })}
               />
             )}
             {filters.paid && (

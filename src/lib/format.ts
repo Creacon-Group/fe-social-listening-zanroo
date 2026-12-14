@@ -1,4 +1,4 @@
-import type { AccountType, Channel, Sentiment } from "./types";
+import type { AccountType, Channel, ChannelKey, Sentiment } from "./types";
 
 const nf = new Intl.NumberFormat("en-GB");
 const compact = new Intl.NumberFormat("en-GB", { notation: "compact", maximumFractionDigits: 1 });
@@ -38,6 +38,10 @@ export const CHANNEL_LABEL: Record<Channel, string> = {
   YOUTUBE: "YouTube",
   BLOG: "Blog",
 };
+
+/** Channel keys from rankings and the executive matrix, where Facebook groups have their own column. */
+export const channelKeyLabel = (k: ChannelKey | string) =>
+  k === "FACEBOOK_GROUP" ? "Facebook groups" : (CHANNEL_LABEL[k as Channel] ?? k);
 
 export const SENTIMENT_LABEL: Record<Sentiment, string> = {
   POSITIVE: "Positive",

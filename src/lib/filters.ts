@@ -2,7 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
-import type { Channel, PaidFilter, RangePreset, Sentiment, Voice } from "./types";
+import type { Channel, LocationFilter, PaidFilter, RangePreset, Sentiment, SourceFilter, Voice } from "./types";
 
 export interface Filters {
   range: RangePreset;
@@ -17,6 +17,12 @@ export interface Filters {
   /** Zanroo keywords, e.g. campaign keywords. */
   keywords: string[];
   paid?: PaidFilter;
+  /** regular = public posts; group = (private) Facebook groups. */
+  source?: SourceFilter;
+  /** Area group names and province names (any of them). */
+  areas: string[];
+  provinces: string[];
+  location?: LocationFilter;
 }
 
 const list = <T extends string>(v: string | null) => (v ? (v.split(",").filter(Boolean) as T[]) : []);
@@ -32,6 +38,10 @@ function parseFilters(params: Pick<URLSearchParams, "get" | "getAll">): Filters 
     voice: (["owned", "earned"] as const).find((v) => v === params.get("voice")),
     keywords: params.getAll("kw"),
     paid: (["paid", "organic"] as const).find((v) => v === params.get("paid")),
+    source: (["regular", "group"] as const).find((v) => v === params.get("source")),
+    areas: params.getAll("area"),
+    provinces: params.getAll("prov"),
+    location: (["known", "unknown"] as const).find((v) => v === params.get("location")),
   };
 }
 
@@ -60,6 +70,10 @@ export function useFilters() {
       if (next.voice) q.set("voice", next.voice);
       for (const k of next.keywords) q.append("kw", k); // keywords can contain commas
       if (next.paid) q.set("paid", next.paid);
+      if (next.source) q.set("source", next.source);
+      for (const a of next.areas) q.append("area", a);
+      for (const p of next.provinces) q.append("prov", p);
+      if (next.location) q.set("location", next.location);
       // Native history update: useSearchParams syncs at once, with no server round trip,
       // so the segmented thumb and chip capsule start sliding on the same frame as the tap.
       window.history.replaceState(null, "", `${pathname}?${q.toString()}`);
@@ -84,6 +98,10 @@ export function filterQuery(f: Filters, extra: Record<string, string | number | 
   if (f.voice) q.set("voice", f.voice);
   if (f.keywords.length) q.set("keywords", f.keywords.join(","));
   if (f.paid) q.set("paid", f.paid);
+  if (f.source) q.set("source", f.source);
+  for (const a of f.areas) q.append("areas", a);
+  for (const p of f.provinces) q.append("provinces", p);
+  if (f.location) q.set("location", f.location);
   for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== "") q.set(k, String(v));
   return q.toString();
 }
@@ -100,6 +118,10 @@ export function filterBody(f: Filters) {
     ...(f.voice ? { voice: f.voice } : {}),
     ...(f.keywords.length ? { keywords: f.keywords } : {}),
     ...(f.paid ? { paid: f.paid } : {}),
+    ...(f.source ? { source: f.source } : {}),
+    ...(f.areas.length ? { areas: f.areas } : {}),
+    ...(f.provinces.length ? { provinces: f.provinces } : {}),
+    ...(f.location ? { location: f.location } : {}),
   };
 }
 

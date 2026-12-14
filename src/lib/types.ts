@@ -5,6 +5,11 @@ export type Sentiment = "POSITIVE" | "NEUTRAL" | "NEGATIVE";
 export type RangePreset = "today" | "7d" | "30d" | "90d" | "365d" | "custom";
 export type Voice = "owned" | "earned";
 export type PaidFilter = "paid" | "organic";
+/** regular = public posts; group = posts in (private) Facebook groups Zanroo monitors. */
+export type SourceFilter = "regular" | "group";
+export type LocationFilter = "known" | "unknown";
+/** Channel key in rankings and the executive matrix: Facebook groups get their own column. */
+export type ChannelKey = Channel | "FACEBOOK_GROUP";
 export type Interval = "hour" | "day" | "week" | "month" | "quarter" | "year";
 export type AccountType = "KOL" | "MEDIA" | "OFFICIAL" | "OTHER";
 export type Role = "SUPERADMIN" | "ADMIN" | "ANALYST" | "VIEWER";
@@ -188,6 +193,16 @@ export interface Mention {
   categories: { id: number; name: string; color: string | null }[];
   /** Card extras from the export. `where` = account whose post a comment replies to. */
   preview: { where: string | null; images: string[]; userLink: string | null; bookmarks: number };
+  /** Posted in a (private) Facebook group; `preview.where` is the group. */
+  isGroup: boolean;
+  location: MentionLocation | null;
+}
+
+export type LocationSource = "hasc" | "text" | "manual";
+export interface MentionLocation {
+  province: string | null;
+  city: string | null;
+  source: LocationSource | null;
 }
 
 export interface MentionPage {
@@ -436,4 +451,216 @@ export interface KeywordRow {
   mentions: number;
   brands: { id: number; name: string }[];
   ignored: boolean;
+}
+
+
+/** POST /categories/suggest-keywords. */
+export interface KeywordSuggestions {
+  source: "ai" | "frequency";
+  model: string | null;
+  note: string | null;
+  sampled: number;
+  sampleBasis: "rule" | "name" | "none";
+  suggestions: { keyword: string; reason: string; matches: number; newMatches: number }[];
+}
+
+// ───────── Delta ranking ─────────
+export type RankDimension = "topic" | "brand" | "province" | "area" | "channel" | "keyword" | "group";
+export type RankCompare = "wow" | "mom" | "yoy";
+export type RankStatus = "up" | "down" | "same" | "new" | "out";
+
+export interface RankItem extends Counts {
+  key: string;
+  label: string;
+  countPrev: number;
+  rank: number;
+  rankPrev: number | null;
+  deltaRank: number | null;
+  deltaPct: number | null;
+  status: RankStatus | null;
+}
+
+export interface Ranking {
+  dimension: RankDimension;
+  compare: RankCompare;
+  minMentions: number;
+  period: { current: Period; previous: Period };
+  total: number;
+  previousTotal: number;
+  enoughHistory: boolean;
+  items: RankItem[];
+  dropped: { key: string; label: string; total: number; countPrev: number; rankPrev: number; deltaPct: number; status: "out" }[];
+}
+
+// ───────── Areas ─────────
+export interface AreaBrand extends Counts {
+  brandId: number;
+  name: string;
+  isOwn: boolean;
+  sov: number;
+}
+
+export interface ProvinceStat extends Counts {
+  name: string;
+  code: string | null;
+  area: string;
+  engagements: number;
+  share: number;
+  previousTotal: number;
+  change: number | null;
+  cities: { city: string; total: number }[];
+  topics: { name: string; total: number }[];
+  brands: AreaBrand[];
+}
+
+export interface AreaStat extends Counts {
+  name: string;
+  provinces: number;
+  engagements: number;
+  share: number;
+  previousTotal: number;
+  change: number | null;
+  topProvinces: { name: string; total: number }[];
+}
+
+export interface Areas {
+  period: Period;
+  total: number;
+  located: number;
+  unlocated: number;
+  locatedShare: number;
+  previousTotal: number;
+  sources: { hasc: number; text: number; manual: number; unknown: number };
+  areas: AreaStat[];
+  provinces: ProvinceStat[];
+}
+
+export interface LocationOptions {
+  provinces: string[];
+  cities: Record<string, string[]>;
+  areaGroups: Record<string, string[]>;
+  isDefault: boolean;
+  defaultAreaGroups: Record<string, string[]>;
+}
+
+// ───────── Executive summary ─────────
+export type Position = "leading" | "near" | "behind";
+export type ThreadType = "complaint" | "question" | "discussion" | "praise";
+
+export interface Executive {
+  period: Period;
+  headline: {
+    mentions: number;
+    mentionsChange: number | null;
+    netSentiment: number;
+    netSentimentChange: number | null;
+    negativeShare: number;
+    engagements: number;
+    engagementsChange: number | null;
+    ownSov: number;
+    ownMentions: number;
+    ownNetSentiment: number;
+  };
+  matrix: {
+    channels: { channel: ChannelKey; total: number; measured: boolean }[];
+    brands: {
+      brandId: number;
+      name: string;
+      isOwn: boolean;
+      total: number;
+      cells: { channel: ChannelKey; mentions: number; share: number; netSentiment: number | null; position: Position | null }[];
+      leading: number;
+      near: number;
+      behind: number;
+      measured: number;
+      groupThreads: number;
+    }[];
+    nearRatio: number;
+    minChannelMentions: number;
+  };
+  threadTypes: {
+    total: number;
+    own: number;
+    types: { type: ThreadType; total: number; share: number; own: number; ownShare: number }[];
+  };
+  mainTopics: (Counts & { categoryId: number; name: string; color: string | null })[];
+  mostDiscussed: {
+    id: number;
+    title: string;
+    text: string;
+    url: string | null;
+    channel: ChannelKey;
+    where: string | null;
+    date: string;
+    comments: number;
+    engagements: number;
+    sentiment: Sentiment;
+    type: ThreadType;
+    ownBrand: boolean;
+    brands: { name: string; isOwn: boolean }[];
+  }[];
+  areas: { located: number; locatedShare: number; top: { name: string; total: number; netSentiment: number; change: number | null }[] };
+}
+
+export type MomentResult = "won" | "lost" | "absent" | "no-posts" | "no-data";
+export interface BigMoments {
+  year: number;
+  dataFrom: string | null;
+  dataTo: string | null;
+  moments: {
+    key: string;
+    name: string;
+    from: string;
+    to: string;
+    result: MomentResult;
+    own: { posts: number; engagements: number; share: number; reaction: number | null } | null;
+    competitor: { name: string; posts: number; share: number } | null;
+    conversation: { total: number; ownSov: number; leader: { name: string; sov: number } | null } | null;
+  }[];
+}
+
+export interface Prices {
+  period: Period;
+  postsRead: number;
+  offersFound: number;
+  rows: {
+    quotaGb: number;
+    days: number | null;
+    mentions: number;
+    compared: boolean;
+    verdict: "same" | "own-cheaper" | "competitor-cheaper" | null;
+    offers: {
+      brand: string;
+      isOwn: boolean;
+      price: number;
+      pricePerGb: number;
+      source: "owned" | "earned";
+      mentionId: number;
+      url: string | null;
+      date: string;
+    }[];
+  }[];
+}
+
+export type Priority = "high" | "medium" | "low";
+export interface ExecutiveBrief {
+  id: number;
+  period: Period;
+  keyMessages: { section: string; title: string; body: string; link: string }[];
+  whatHappened: string[];
+  whatToDo: string[];
+  actions: {
+    title: string;
+    scope: string;
+    body: string;
+    priority: Priority;
+    owner: string;
+    target: string;
+    effort: "low" | "medium" | "high";
+    citations: number[];
+  }[];
+  evidence: { id: number; text: string; url: string | null; channel: ChannelKey; date: string; sentiment: Sentiment; author: string | null }[];
+  divisions: string[];
+  model: string | null;
+  createdAt: string;
 }

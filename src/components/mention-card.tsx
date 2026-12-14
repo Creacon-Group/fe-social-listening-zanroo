@@ -1,11 +1,155 @@
 "use client";
 
-import { useState } from "react";
-import { useMedia } from "@/components/overlay";
-import { SentimentChip } from "@/components/ui";
+import { useRef, useState } from "react";
+import { Popover, useMedia } from "@/components/overlay";
+import { btnPrimary, btnQuiet, inputBase, SentimentChip } from "@/components/ui";
+import { apiSend } from "@/lib/api";
 import { CHANNEL_LABEL, fmt, fmtCompact, fmtDateTime, webUrl } from "@/lib/format";
-import { brandColor } from "@/lib/project";
-import type { Mention } from "@/lib/types";
+import { useAccess } from "@/lib/permissions";
+import { brandColor, useLocationOptions, useProjectId } from "@/lib/project";
+import type { Mention, MentionLocation } from "@/lib/types";
+
+const SOURCE_LABEL = { hasc: "from Zanroo", text: "named in the post", manual: "set by hand" } as const;
+
+/** Where the post is from, and (for analysts) a way to set or correct it. */
+function LocationTag({ mentionId, initial }: { mentionId: number; initial: MentionLocation | null }) {
+  const projectId = useProjectId();
+  const { can } = useAccess(projectId);
+  const [loc, setLoc] = useState(initial);
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const editable = can("locations.tag");
+  const label = loc?.province ? [loc.city, loc.province].filter(Boolean).join(", ") : "No location";
+  const title = loc?.source ? `Location ${SOURCE_LABEL[loc.source]}` : "No location found";
+  const tag = (
+    <>
+      <svg aria-hidden viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.4">
+        <path d="M6 11s3.5-3.2 3.5-6A3.5 3.5 0 0 0 2.5 5c0 2.8 3.5 6 3.5 6Z" />
+        <circle cx="6" cy="5" r="1.2" />
+      </svg>
+      {label}
+    </>
+  );
+  if (!editable)
+    return loc?.province ? (
+      <span title={title} className="inline-flex items-center gap-1">
+        {tag}
+      </span>
+    ) : null;
+  return (
+    <>
+      <button
+        ref={anchor}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        title={`${title}. Change the area`}
+        aria-label={`Area: ${label}. Change`}
+        className={`inline-flex min-h-6 items-center gap-1 rounded-md px-1 hover:bg-surface hover:text-ink ${loc?.province ? "" : "text-muted/80"}`}
+      >
+        {tag}
+      </button>
+      {open && (
+        <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} label="Set area">
+          <LocationForm
+            projectId={projectId}
+            mentionId={mentionId}
+            current={loc}
+            onSaved={(l) => {
+              setLoc(l);
+              setOpen(false);
+            }}
+          />
+        </Popover>
+      )}
+    </>
+  );
+}
+
+function LocationForm({
+  projectId,
+  mentionId,
+  current,
+  onSaved,
+}: {
+  projectId: number;
+  mentionId: number;
+  current: MentionLocation | null;
+  onSaved: (l: MentionLocation | null) => void;
+}) {
+  const { data } = useLocationOptions(projectId);
+  const [province, setProvince] = useState(current?.province ?? "");
+  const [city, setCity] = useState(current?.city ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const save = async (body: { province: string | null; city?: string | null }) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await apiSend<MentionLocation & { id: number }>(`/api/projects/${projectId}/mentions/${mentionId}/location`, "PATCH", body);
+      onSaved(r.province ? { province: r.province, city: r.city, source: r.source } : null);
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="w-72 space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (province) void save({ province, city: city.trim() || null });
+      }}
+    >
+      <p className="text-sm font-semibold">Area of this post</p>
+      <label className="block text-xs">
+        <span className="mb-1 block text-muted">Province</span>
+        <select value={province} onChange={(e) => setProvince(e.target.value)} className={`${inputBase} w-full`} data-autofocus>
+          <option value="">Choose a province</option>
+          {data?.provinces.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block text-xs">
+        <span className="mb-1 block text-muted">City or regency (optional)</span>
+        <input
+          value={city}
+          onChange={(e) => setCity(e.target.value)}
+          list={`cities-${mentionId}`}
+          maxLength={80}
+          className={`${inputBase} w-full`}
+        />
+        <datalist id={`cities-${mentionId}`}>
+          {(data?.cities[province] ?? []).map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
+      </label>
+      {err && (
+        <p role="alert" className="text-xs text-neg">
+          {err}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={busy || !province} className={`${btnPrimary} min-h-9 px-4`}>
+          {busy ? "Saving…" : "Save"}
+        </button>
+        {current?.source === "manual" && (
+          <button type="button" disabled={busy} onClick={() => void save({ province: null })} className={`${btnQuiet} min-h-9 px-3`}>
+            Use automatic
+          </button>
+        )}
+      </div>
+      <p className="t-caption text-muted">
+        {current?.source === "manual"
+          ? "Set by hand. Automatic uses Zanroo's location or a place named in the post."
+          : "A location set by hand is kept when data is uploaded again."}
+      </p>
+    </form>
+  );
+}
 
 const POST_TYPE: Record<string, string> = {
   Commented: "Comment",
@@ -117,7 +261,14 @@ export function MentionCard({ m }: { m: Mention }) {
           </p>
           <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
             <span>
-              {CHANNEL_LABEL[m.channel]} {(POST_TYPE[m.postType ?? ""] ?? m.postType ?? "mention").toLowerCase()}
+              {CHANNEL_LABEL[m.channel]}
+              {m.isGroup ? " group" : ""} {(POST_TYPE[m.postType ?? ""] ?? m.postType ?? "mention").toLowerCase()}
+              {m.isGroup && m.preview.where && !hasParent ? (
+                <>
+                  {" "}
+                  in <span className="font-semibold text-ink">{m.preview.where}</span>
+                </>
+              ) : null}
             </span>
             <time dateTime={m.publishedAt}>{fmtDateTime(m.publishedAt)}</time>
             {url && (
@@ -138,7 +289,14 @@ export function MentionCard({ m }: { m: Mention }) {
             <p className="text-xs text-muted">
               Reply to a post
               {m.preview.where ? (
-                <span className="font-semibold text-ink"> by {/^[^@\s]+$/.test(m.preview.where) ? "@" : ""}{m.preview.where}</span>
+                m.isGroup ? (
+                  <span>
+                    {" "}
+                    in the group <span className="font-semibold text-ink">{m.preview.where}</span>
+                  </span>
+                ) : (
+                  <span className="font-semibold text-ink"> by {/^[^@\s]+$/.test(m.preview.where) ? "@" : ""}{m.preview.where}</span>
+                )
               ) : null}
             </p>
             {m.title && <p className="mt-1 line-clamp-3 break-words leading-relaxed">{m.title}</p>}
@@ -175,6 +333,7 @@ export function MentionCard({ m }: { m: Mention }) {
           <span className="font-semibold text-ink">{fmt(m.engagements)}</span> engagement
         </span>
         <Metric label="reach" value={m.reach} />
+        <LocationTag mentionId={m.id} initial={m.location ?? null} />
         {m.categories?.length > 0 && (
           <span className="flex flex-wrap gap-1.5" aria-label="Topics">
             {m.categories.map((c) => (

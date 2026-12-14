@@ -8,7 +8,7 @@ import { apiSend, fetcher } from "@/lib/api";
 import { CHANNEL_LABEL, fmt } from "@/lib/format";
 import { brandColor, useCategories, useProjectId } from "@/lib/project";
 import { useAccess } from "@/lib/permissions";
-import type { Category, CategoryPreview, ZanrooTagSuggestions } from "@/lib/types";
+import type { Category, CategoryPreview, KeywordSuggestions, ZanrooTagSuggestions } from "@/lib/types";
 
 const SWATCHES = ["#2563eb", "#0f766e", "#c2410c", "#7c3aed", "#db2777", "#ca8a04", "#0891b2", "#4b5563"];
 
@@ -104,6 +104,96 @@ function TagPicker({ projectId, value, onChange }: { projectId: number; value: s
   );
 }
 
+/**
+ * AI keyword suggestions: the model reads sample posts of this topic and proposes words people use for
+ * it. Each shows how many posts it would add; one tap adds it to the keyword list.
+ */
+function KeywordSuggester({
+  projectId,
+  name,
+  zanrooTags,
+  keywords,
+  onAdd,
+}: {
+  projectId: number;
+  name: string;
+  zanrooTags: string[];
+  keywords: string[];
+  onAdd: (keyword: string) => void;
+}) {
+  const [state, setState] = useState<{ busy: boolean; data?: KeywordSuggestions; error?: string }>({ busy: false });
+  const ready = name.trim().length > 0 || zanrooTags.length > 0 || keywords.length > 0;
+  const have = new Set(keywords.map((k) => k.toLowerCase()));
+
+  async function run() {
+    setState({ busy: true });
+    try {
+      const data = await apiSend<KeywordSuggestions>(`/api/projects/${projectId}/categories/suggest-keywords`, "POST", {
+        name: name.trim() || "Topic",
+        zanrooTags,
+        keywords,
+      });
+      setState({ busy: false, data });
+    } catch (e) {
+      setState({ busy: false, error: (e as Error).message });
+    }
+  }
+
+  const shown = state.data?.suggestions.filter((s) => !have.has(s.keyword.toLowerCase())) ?? [];
+  return (
+    <div className="mt-3 rounded-lg bg-surface p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold">Keyword suggestions</p>
+        <button type="button" onClick={run} disabled={!ready || state.busy} className={`${btnQuiet} min-h-9 px-3 text-xs`}>
+          {state.busy ? "Reading posts…" : state.data ? "Suggest again" : "Suggest with AI"}
+        </button>
+      </div>
+      {!state.data && !state.error && (
+        <p className="mt-1 text-xs text-muted">
+          {ready ? "AI reads posts of this topic and proposes words people use for it, with how many posts each would add." : "Give the topic a name first."}
+        </p>
+      )}
+      {state.error && (
+        <p role="alert" className="mt-2 text-xs text-neg">
+          {state.error}
+        </p>
+      )}
+      {state.data && (
+        <div aria-live="polite">
+          {state.data.note && <p className="mt-1 text-xs text-muted">{state.data.note}</p>}
+          {shown.length === 0 ? (
+            <p className="mt-2 text-xs text-muted">No new keywords that match posts in this project.</p>
+          ) : (
+            <ul className="mt-2 flex flex-wrap gap-1.5">
+              {shown.map((s) => (
+                <li key={s.keyword}>
+                  <button
+                    type="button"
+                    onClick={() => onAdd(s.keyword)}
+                    title={s.reason || undefined}
+                    aria-label={`Add keyword ${s.keyword}, ${s.newMatches} more posts`}
+                    className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-card pl-2.5 pr-3 text-xs font-semibold ring-1 ring-line ring-inset hover:ring-ink/40"
+                  >
+                    <span aria-hidden className="text-muted">
+                      +
+                    </span>
+                    {s.keyword}
+                    <span className="num font-normal text-muted">+{fmt(s.newMatches)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="t-caption mt-2 text-muted">
+            The number is how many posts each keyword adds to this topic, across all data
+            {state.data.source === "ai" ? "" : ". Suggestions come from words that stand out in matching posts"}.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Editor({ projectId, initial, onDone }: { projectId: number; initial: Draft; onDone: (saved: boolean) => void }) {
   const [d, setD] = useState<Draft>(initial);
   const [busy, setBusy] = useState(false);
@@ -183,6 +273,13 @@ function Editor({ projectId, initial, onDone }: { projectId: number; initial: Dr
             onChange={(e) => setD({ ...d, keywordsText: e.target.value })}
             placeholder={"sinyal\nlemot\nno service"}
             className={`${inputBase} w-full resize-y`}
+          />
+          <KeywordSuggester
+            projectId={projectId}
+            name={d.name}
+            zanrooTags={d.zanrooTags}
+            keywords={keywords}
+            onAdd={(k) => setD((cur) => ({ ...cur, keywordsText: cur.keywordsText.trim() ? `${cur.keywordsText.trimEnd()}\n${k}` : k }))}
           />
         </section>
       </div>

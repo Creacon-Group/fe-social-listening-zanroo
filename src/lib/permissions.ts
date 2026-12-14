@@ -20,6 +20,7 @@ export type Permission =
   | "reports.export"
   | "insights.generate"
   | "accounts.tag"
+  | "locations.tag"
   | "geo.manage"
   | "reports.email"
   | "data.upload"
@@ -32,7 +33,10 @@ export type Permission =
  */
 export const PAGE_PERMISSION: Record<string, Permission[] | "superadmin"> = {
   overview: ["overview.view"],
+  executive: ["overview.view"],
   insights: ["insights.view"],
+  areas: ["demographics.view", "overview.view"],
+  rankings: ["overview.view", "topics.view", "competitors.view"],
   channels: ["channels.view"],
   topics: ["topics.view"],
   competitors: ["competitors.view"],

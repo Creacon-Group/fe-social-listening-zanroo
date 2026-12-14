@@ -22,6 +22,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     group: "Overview",
     items: [
       { slug: "overview", label: "Summary", keepFilters: true },
+      { slug: "executive", label: "Executive summary", keepFilters: true },
       { slug: "insights", label: "AI insights", keepFilters: true },
     ],
   },
@@ -30,6 +31,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { slug: "channels", label: "Channel analysis", keepFilters: true },
       { slug: "topics", label: "Topics & tagging", keepFilters: true },
+      { slug: "rankings", label: "Rankings", keepFilters: true },
+      { slug: "areas", label: "Areas", keepFilters: true },
       { slug: "competitors", label: "Competitive insights", keepFilters: true },
       { slug: "influencers", label: "Influencers & sources", keepFilters: true },
       { slug: "demographics", label: "Audience & timing", keepFilters: true },

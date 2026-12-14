@@ -3,7 +3,7 @@
 import { useParams } from "next/navigation";
 import useSWR from "swr";
 import { fetcher } from "./api";
-import type { Brand, Category, ProjectSettings, User } from "./types";
+import type { Brand, Category, LocationOptions, ProjectSettings, User } from "./types";
 
 export function useProjectId() {
   return Number(useParams<{ projectId: string }>().projectId);
@@ -39,3 +39,8 @@ export function useSettings(projectId: number) {
 /** How Net Sentiment is computed for this project, for hints next to the number. */
 export const nssHint = (s?: ProjectSettings) =>
   s && !s.nssIncludeNeutral ? "(positive − negative) ÷ (positive + negative) × 100" : "(positive − negative) ÷ total × 100";
+
+/** Provinces, cities and the project's area groups (default grouping until the client's master arrives). */
+export function useLocationOptions(projectId: number) {
+  return useSWR<LocationOptions>(`/api/projects/${projectId}/locations/options`, fetcher);
+}
