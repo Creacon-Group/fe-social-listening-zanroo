@@ -71,7 +71,7 @@ function NewUserSheet({ open, onClose }: { open: boolean; onClose: () => void })
         </label>
         <Select label="Role" value={form.role} onChange={set("role")}>
           <option value="VIEWER">Viewer: read-only defaults</option>
-          <option value="ANALYST">Analyst: can upload, tag and send</option>
+          <option value="ANALYST">Analyst: can upload, tag, send and manage settings</option>
           <option value="ADMIN">Admin: full access to all projects</option>
         </Select>
         <label className="block">

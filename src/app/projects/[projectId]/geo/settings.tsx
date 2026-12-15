@@ -60,7 +60,7 @@ function SettingsForm({ url: key, data, canEdit, onSaved }: { url: string; data:
   const off = !canEdit;
   return (
     <div className="space-y-5">
-      {off && <Notice>Only admins can change GEO settings.</Notice>}
+      {off && <Notice>Your access doesn&apos;t include changing GEO settings.</Notice>}
 
       <Panel title="Schedule and budget">
         <label className={`flex items-center gap-3 text-sm ${off ? "opacity-60" : "cursor-pointer"}`}>

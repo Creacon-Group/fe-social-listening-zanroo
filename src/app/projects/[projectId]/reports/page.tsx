@@ -122,7 +122,7 @@ function SettingsForm({ projectId, settings, canEdit }: { projectId: number; set
           )}
         </div>
       ) : (
-        <p className="text-xs text-muted lg:col-span-2">Only admins can change these settings.</p>
+        <p className="text-xs text-muted lg:col-span-2">Your access doesn&apos;t include changing these settings.</p>
       )}
     </form>
   );
